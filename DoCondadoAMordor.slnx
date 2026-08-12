@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/1 - WebApi/">
+    <Project Path="src/DoCondadoAMordor.WebApi/DoCondadoAMordor.WebApi.csproj" Id="5650d96e-ec97-4964-93d6-9d8b176f2c50" />
+  </Folder>
+  <Folder Name="/2 - Dominio/">
+    <Project Path="src/DoCondadoAMordor.Dominio/DoCondadoAMordor.Dominio.csproj" />
+  </Folder>
+  <Folder Name="/3 - Infra/" />
+  <Folder Name="/3 - Infra/3.1 - Dados/">
+    <Project Path="src/DoCondadoAMordor.Infra.Dados/DoCondadoAMordor.Infra.Dados.csproj" Id="341a2272-bfdd-42f2-a2d4-52952d828691" />
+  </Folder>
+  <Folder Name="/3 - Infra/3.2 - CrossCutting/">
+    <Project Path="src/DoCondadoAMordor.Infra.CrossCutting/DoCondadoAMordor.Infra.CrossCutting.Extensoes/DoCondadoAMordor.Infra.CrossCutting.Extensoes.csproj" Id="c6070af6-fe48-416d-b480-aa7a5815f758" />
+  </Folder>
+</Solution>
