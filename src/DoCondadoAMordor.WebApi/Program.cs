@@ -18,27 +18,48 @@ using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Obtém a chave utilizada para validar a assinatura do token.
-// Em desenvolvimento, seu valor vem dos Segredos do Usuário.
+// Obtém as configurações utilizadas na autenticação JWT.
 var chaveJwt =
     builder.Configuration["Jwt:Chave"]
     ?? throw new InvalidOperationException(
-        "A chave JWT não foi configurada."); //aluno
+        "A chave JWT não foi configurada.");
 
-// Obtém o emissor esperado pela API.
 var emissorJwt =
     builder.Configuration["Jwt:Emissor"]
     ?? throw new InvalidOperationException(
-        "O emissor JWT não foi configurado."); //aluno
+        "O emissor JWT não foi configurado.");
 
-// Obtém a audiência esperada pela API.
 var audienciaJwt =
     builder.Configuration["Jwt:Audiencia"]
     ?? throw new InvalidOperationException(
-        "A audiência JWT não foi configurada."); //aluno
+        "A audiência JWT não foi configurada.");
 
-var config = builder.Configuration; //aluno
-builder.Services //aluno
+// Obtém a configuração de conexão com o SQL Server.
+var connectionString =
+    builder.Configuration.GetConnectionString(
+        "DoCondadoAMordorConnection")
+    ?? throw new InvalidOperationException(
+        "A connection string não foi configurada.");
+
+// Adiciona suporte aos Controllers e configura o JSON.
+builder.Services
+    .AddControllers()
+    .AddJsonOptions(options =>
+    {
+        // Evita erros causados por referências circulares.
+        options.JsonSerializerOptions.ReferenceHandler =
+            ReferenceHandler.IgnoreCycles;
+
+        // Organiza o JSON para facilitar sua leitura.
+        options.JsonSerializerOptions.WriteIndented = true;
+
+        // Retorna os enums como texto.
+        options.JsonSerializerOptions.Converters.Add(
+            new JsonStringEnumConverter());
+    });
+
+// Configura a autenticação utilizando JWT.
+builder.Services
     .AddAuthentication(
         JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -46,73 +67,86 @@ builder.Services //aluno
         options.TokenValidationParameters =
             new TokenValidationParameters
             {
-                // Valida quem gerou o token.
+                // Verifica quem criou o token.
                 ValidateIssuer = true,
 
-                // Valida para qual aplicação o token foi criado.
+                // Verifica para qual aplicação o token foi criado.
                 ValidateAudience = true,
 
-                // Valida se o token ainda não expirou.
+                // Verifica se o token ainda está válido.
                 ValidateLifetime = true,
 
-                // Valida a assinatura utilizando a chave configurada.
+                // Verifica a assinatura do token.
                 ValidateIssuerSigningKey = true,
 
-                // Emissor esperado.
+                // Define o emissor esperado.
                 ValidIssuer = emissorJwt,
 
-                // Audiência esperada.
+                // Define a audiência esperada.
                 ValidAudience = audienciaJwt,
 
-                // Chave utilizada para validar a assinatura.
+                // Define a chave utilizada para validar o token.
                 IssuerSigningKey =
                     new SymmetricSecurityKey(
-                        Encoding.UTF8.GetBytes(
-                            chaveJwt!)
-                    ),
+                        Encoding.UTF8.GetBytes(chaveJwt)),
 
-                // Informa ao ASP.NET Core que a declaração
-                // "papel" representa o papel do usuário.
+                // Define a claim "papel" como papel do usuário.
                 RoleClaimType = "papel"
             };
-    }); //aluno
+    });
 
+// Adiciona suporte às regras de autorização.
 builder.Services.AddAuthorization();
 
-//Adiciona suporte para lidar com referências circulares
-builder.Services.AddControllers().AddJsonOptions(options => //aluno
-{
-    options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
-    options.JsonSerializerOptions.WriteIndented = true;
-});
+// Registra o contexto responsável pelo acesso ao banco.
+builder.Services.AddDbContext<DoCondadoAMordorContexto>(
+    options =>
+    {
+        // Configura o uso do SQL Server.
+        options.UseSqlServer(connectionString);
 
-builder.Services.AddControllers();
+        // Exibe os valores das consultas somente em desenvolvimento.
+        if (builder.Environment.IsDevelopment())
+            options.EnableSensitiveDataLogging();
+    });
 
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+// Registra os repositórios utilizados pelos Handlers.
+builder.Services.AddScoped<
+    IRepositorioCompanhia,
+    RepositorioCompanhia>();
 
-builder.Services.AddDbContext<DoCondadoAMordorContexto>(opcoes =>
-{
-    opcoes.UseSqlServer(builder.Configuration.GetConnectionString("DoCondadoAMordorConnection"))
-    .EnableSensitiveDataLogging();
-});
+builder.Services.AddScoped<
+    IRepositorioExpedicao,
+    RepositorioExpedicao>();
 
-builder.Services.AddScoped<IRepositorioCompanhia, RepositorioCompanhia>();
-builder.Services.AddScoped<IRepositorioExpedicao, RepositorioExpedicao>();
-builder.Services.AddScoped<IRepositorioGuardiao, RepositorioGuardiao>();
+builder.Services.AddScoped<
+    IRepositorioGuardiao,
+    RepositorioGuardiao>();
 
-builder.Services.AddScoped<IPasswordHasher<Guardiao>, PasswordHasher<Guardiao>>(); //aluno
-builder.Services.AddScoped<IServicoToken, ServicoToken>(); //aluno
+// Registra o serviço responsável pelo hash das senhas.
+builder.Services.AddScoped<
+    IPasswordHasher<Guardiao>,
+    PasswordHasher<Guardiao>>();
 
+// Registra o serviço responsável por gerar tokens JWT.
+builder.Services.AddScoped<
+    IServicoToken,
+    ServicoToken>();
+
+// Localiza e registra os Requests e Handlers do MediatR.
 var assemblies = AppDomain.CurrentDomain.GetAssemblies();
-builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblies(assemblies));
 
+builder.Services.AddMediatR(configuration =>
+    configuration.RegisterServicesFromAssemblies(
+        assemblies));
+
+// Permite que o Swagger encontre os endpoints da API.
 builder.Services.AddEndpointsApiExplorer();
 
-builder.Services.AddSwaggerGen(options => //aluno
+// Configura a documentação e os testes pelo Swagger.
+builder.Services.AddSwaggerGen(options =>
 {
-    // Informa ao Swagger que a API utiliza
-    // autenticação HTTP do tipo Bearer com JWT.
+    // Informa ao Swagger que a API utiliza JWT Bearer.
     options.AddSecurityDefinition(
         "Bearer",
         new OpenApiSecurityScheme
@@ -123,51 +157,40 @@ builder.Services.AddSwaggerGen(options => //aluno
             Type = SecuritySchemeType.Http,
             Scheme = "bearer",
             BearerFormat = "JWT"
-        }
-    );
+        });
 
-    // Faz o Swagger enviar o token no cabeçalho
-    // Authorization das requisições.
-    options.AddSecurityRequirement(document => //aluno
+    // Faz o Swagger enviar o token nas rotas protegidas.
+    options.AddSecurityRequirement(document =>
         new OpenApiSecurityRequirement
         {
             [
                 new OpenApiSecuritySchemeReference(
                     "Bearer",
-                    document
-                )
+                    document)
             ] = []
-        }
-    );
+        });
 });
- 
-builder.Services.AddControllers() //aluno
-    .AddJsonOptions(options =>
-    {
-        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
-    });
 
+// Constrói a aplicação com as configurações anteriores.
 var app = builder.Build();
 
-
-// Configure the HTTP request pipeline.
-//if (app.Environment.IsDevelopment())
-//{
-//    app.MapOpenApi();
-//}
+// Gera o documento utilizado pelo Swagger.
 app.UseSwagger();
 
+// Disponibiliza a interface visual do Swagger.
 app.UseSwaggerUI();
 
+// Redireciona requisições HTTP para HTTPS.
 app.UseHttpsRedirection();
 
-// Lê e valida o token JWT enviado na requisição.
-// Quando o token é válido, cria o usuário autenticado
-// e disponibiliza suas declarações, incluindo "papel".
+// Lê e valida o token enviado na requisição.
 app.UseAuthentication();
 
+// Verifica se o usuário pode acessar a rota.
 app.UseAuthorization();
 
+// Mapeia as rotas definidas nos Controllers.
 app.MapControllers();
 
+// Inicia a aplicação.
 app.Run();
